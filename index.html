@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone Flip</title>
+<style>
+  body { margin:0; min-height:100svh; display:grid; place-content:center; gap:24px; text-align:center;
+         background:#111; color:#fff; font-family:system-ui; user-select:none; -webkit-user-select:none }
+  h1 { font-size:44px; margin:0 }
+  button { font-size:20px; padding:14px 28px; border:0; border-radius:99px }
+  p { color:#888; font-variant-numeric:tabular-nums }
+</style>
+</head>
+<body>
+<h1 id="trick">Prêt ?</h1>
+<button id="start">Activer les capteurs</button>
+<p id="debug"></p>
+<script>
+const $ = id => document.getElementById(id);
+// Si les axes sont inversés sur ton tel, change cet ordre (regarde les valeurs affichées)
+const AXES = { x: 'alpha', y: 'beta', z: 'gamma' };
+const FREE_FALL = 0.6 * 9.81, MIN_AIR = 0.15;
+let rot = { x: 0, y: 0, z: 0 }, air = 0, last = 0;
+
+function name({ x, y, z }) {
+  const flips = Math.round(y / 360);
+  const key = [Math.abs(flips), Math.abs(Math.round(z / 180)), Math.abs(Math.round(x / 360))].join();
+  return {
+    '0,0,0': 'Ollie',
+    '1,0,0': flips > 0 ? 'Kickflip' : 'Heelflip',
+    '2,0,0': 'Double flip',
+    '0,1,0': 'Shove-it',
+    '0,2,0': '360 shove-it',
+    '1,1,0': 'Varial flip',
+    '1,2,0': '360 flip',
+    '0,0,1': 'Impossible'
+  }[key] ?? 'Trick inconnu';
+}
+
+function onMotion(e) {
+  const dt = last ? (e.timeStamp - last) / 1000 : 0;
+  last = e.timeStamp;
+  const a = e.accelerationIncludingGravity, r = e.rotationRate;
+  if (!a || a.x === null || !r) return;
+
+  if (Math.hypot(a.x, a.y, a.z) < FREE_FALL) {
+    for (const k in rot) rot[k] += r[AXES[k]] * dt;
+    air += dt;
+    return;
+  }
+  if (air > MIN_AIR) {
+    $('trick').textContent = name(rot);
+    $('debug').textContent = `x ${rot.x.toFixed(0)}°  y ${rot.y.toFixed(0)}°  z ${rot.z.toFixed(0)}°  air ${air.toFixed(2)} s`;
+  }
+  rot = { x: 0, y: 0, z: 0 };
+  air = 0;
+}
+
+$('start').onclick = async () => {
+  try {
+    if (typeof DeviceMotionEvent.requestPermission === 'function' &&
+        await DeviceMotionEvent.requestPermission() !== 'granted') throw new Error();
+    addEventListener('devicemotion', onMotion);
+    $('start').hidden = true;
+    $('trick').textContent = 'Lance !';
+  } catch {
+    $('trick').textContent = 'Capteurs refusés';
+  }
+};
+</script>
+</body>
+</html>
