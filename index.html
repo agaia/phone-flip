@@ -31,11 +31,13 @@ const IMPACT = 2.5;     // au-dessus : rattrapé (choc)
 const STILL_SPIN = 120; // rotation quasi arrêtée = dans la main
 const MIN_AIR = 0.12, MAX_AIR = 2;
 
-// Spec : alpha = autour de z, beta = autour de x, gamma = autour de y
-let flying = false, rot, air, still, minG, peakSpin, last = 0;
+const SPIN_ON = 150;    // au-dessus : une rotation est en cours (main + vol)
 
-function reset() { rot = { x: 0, y: 0, z: 0 }; air = 0; still = 0; minG = 9; peakSpin = 0; }
-reset();
+// Spec : alpha = autour de z, beta = autour de x, gamma = autour de y
+let flying = false, air = 0, still = 0, minG = 9, last = 0;
+let ep = null, calm = 0; // épisode de rotation : du coup de poignet au rattrapage
+
+const newEpisode = () => ({ rot: { x: 0, y: 0, z: 0 }, dur: 0, peak: 0, flight: null });
 
 function name({ x, y, z }) {
   const flips = Math.round(y / 360);
@@ -52,13 +54,20 @@ function name({ x, y, z }) {
   }[key] ?? 'Trick inconnu';
 }
 
+function show(rot, flight, dur, peak) {
+  $('trick').textContent = name(rot);
+  $('debug').textContent =
+    `x ${rot.x.toFixed(0)}°  y ${rot.y.toFixed(0)}°  z ${rot.z.toFixed(0)}° · ` +
+    `air ${flight.air.toFixed(2)} s · min ${flight.minG.toFixed(2)} g · ` +
+    `rotation ${dur.toFixed(2)} s · pic ${peak.toFixed(0)}°/s`;
+}
+
 function land() {
   flying = false;
   if (air < MIN_AIR || air > MAX_AIR) return;
-  $('trick').textContent = name(rot);
-  $('debug').textContent =
-    `x ${rot.x.toFixed(0)}°  y ${rot.y.toFixed(0)}°  z ${rot.z.toFixed(0)}°\n` +
-    `air ${air.toFixed(2)} s · min ${minG.toFixed(2)} g · pic ${peakSpin.toFixed(0)}°/s`;
+  const flight = { air, minG };
+  if (ep) ep.flight = flight;            // le trick sera compté à la fin de la rotation
+  else show({ x: 0, y: 0, z: 0 }, flight, 0, 0); // vol sans rotation : Ollie
 }
 
 function onMotion(e) {
@@ -75,20 +84,31 @@ function onMotion(e) {
     while (trace.length && e.timeStamp - trace[0].t > WINDOW) trace.shift();
   }
 
-  if (!flying) {
-    // Lâcher : chute libre nette, ou chute partielle avec forte rotation (centrifuge)
-    if (g < RELEASE || (g < SPIN_RELEASE && spin > SPIN_MIN)) { flying = true; reset(); }
-    else return;
+  // 1. Épisode de rotation : on compte TOUTE la rotation, y compris pendant le coup de poignet
+  if (spin > SPIN_ON) {
+    ep ??= newEpisode();
+    calm = 0;
+  } else if (ep && !flying && ++calm >= 4) {
+    if (ep.flight) show(ep.rot, ep.flight, ep.dur, ep.peak);
+    ep = null;
+  }
+  if (ep) {
+    ep.rot.x += r.beta * dt;
+    ep.rot.y += r.gamma * dt;
+    ep.rot.z += r.alpha * dt;
+    ep.dur += dt;
+    ep.peak = Math.max(ep.peak, spin);
+    if (ep.dur > 3) ep = null; // tel qu'on agite sans le lancer
   }
 
-  rot.x += r.beta * dt;
-  rot.y += r.gamma * dt;
-  rot.z += r.alpha * dt;
+  // 2. Vol : sert seulement à confirmer que le tel a quitté la main
+  if (!flying) {
+    if (g < RELEASE || (g < SPIN_RELEASE && spin > SPIN_MIN)) {
+      flying = true; air = 0; still = 0; minG = 9;
+    } else return;
+  }
   air += dt;
   minG = Math.min(minG, g);
-  peakSpin = Math.max(peakSpin, spin);
-
-  // Fin du vol : gros choc, ou rotation stoppée avec ~1 g pendant quelques échantillons
   still = (spin < STILL_SPIN && g > 0.8) ? still + 1 : 0;
   if (g > IMPACT || still >= 3 || air > MAX_AIR) land();
 }
