@@ -23,6 +23,7 @@ const G = 9.81;
 
 // Réglages (en g et en °/s)
 const RELEASE = 0.5;    // sous ce seuil : le tel a quitté la main
+const SPIN_RELEASE = 0.9, SPIN_MIN = 300; // lâcher en rotation rapide
 const IMPACT = 2.5;     // au-dessus : rattrapé (choc)
 const STILL_SPIN = 120; // rotation quasi arrêtée = dans la main
 const MIN_AIR = 0.12, MAX_AIR = 2;
@@ -68,7 +69,8 @@ function onMotion(e) {
   $('live').textContent = `${g.toFixed(2)} g · ${spin.toFixed(0)}°/s`;
 
   if (!flying) {
-    if (g < RELEASE) { flying = true; reset(); }
+    // Lâcher : chute libre nette, ou chute partielle avec forte rotation (centrifuge)
+    if (g < RELEASE || (g < SPIN_RELEASE && spin > SPIN_MIN)) { flying = true; reset(); }
     else return;
   }
 
