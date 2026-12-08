@@ -31,7 +31,7 @@
 </style>
 <header>
   <div class="logo display">Phone<span>Flip</span></div>
-  <div class="ver">v7</div>
+  <div class="ver">v8</div>
 </header>
 
 <style>
@@ -83,7 +83,7 @@
   .tile.flash { animation:flash .8s }
   @keyframes flash { 0% { background:#c6ff3d55 } }
 </style>
-<h2><span class="display">Trickbook</span><span class="label" id="bookCount">0 / 9</span></h2>
+<h2><span class="display">Trickbook</span><span class="label" id="bookCount">0 découvert</span></h2>
 <section class="book" id="book"></section>
 
 <style>
@@ -150,42 +150,78 @@ const $ = id => document.getElementById(id);
 const G = 9.81;
 
 // ---------- Tricks ----------
-// Clé : tours sur l'axe long (y), demi-tours à plat (z), tours bout par bout (x)
-const TRICKS = [
-  { id:'ollie',    key:'0,0,0', name:'Ollie',        pts:10,  d:'Saut sans rotation' },
-  { id:'shove',    key:'0,1,0', name:'Shove-it',     pts:30,  d:'Demi-tour à plat' },
-  { id:'kick',     key:'1,0,0', name:'Kickflip',     pts:50,  d:'1 tour, axe long', sign:1 },
-  { id:'heel',     key:'1,0,0', name:'Heelflip',     pts:50,  d:'1 tour, axe long, sens inverse', sign:-1 },
-  { id:'shove360', key:'0,2,0', name:'360 Shove-it', pts:60,  d:'Tour complet à plat' },
-  { id:'imposs',   key:'0,0,1', name:'Impossible',   pts:60,  d:'1 tour bout par bout' },
-  { id:'varial',   key:'1,1,0', name:'Varial Flip',  pts:80,  d:'Flip + demi-tour à plat' },
-  { id:'double',   key:'2,0,0', name:'Double Flip',  pts:100, d:'2 tours, axe long' },
-  { id:'tre',      key:'1,2,0', name:'360 Flip',     pts:150, d:'Flip + tour complet à plat' }
-];
+// Tout se cumule : n flips (axe long, y), s demi-tours à plat (z), t impossibles (bout par bout, x)
+const SLOPPY = 0.38; // entre deux valeurs rondes (ex. 0.5 tour) = trick pas propre
 
-function classify({ x, y, z }) {
-  const key = [Math.abs(Math.round(y / 360)), Math.abs(Math.round(z / 180)), Math.abs(Math.round(x / 360))].join();
-  const found = TRICKS.filter(t => t.key === key);
-  if (found.length < 2) return found[0] ?? null;
-  return found.find(t => Math.sign(y) === t.sign);
+const times = k => ['', '', 'Double ', 'Triple ', 'Quadruple '][k] ?? `${k}× `;
+
+function trickName({ n, dir, s, t }) {
+  if (!n && !s && !t) return 'Ollie';
+  let name = '';
+  if (n) {
+    const flip = dir > 0 ? 'Kickflip' : 'Heelflip';
+    if (!s) name = times(n) + flip;
+    else if (s === 1) name = `${times(n)}Varial ${flip}`;
+    else if (s === 2) name = times(n) + (dir > 0 ? '360 Flip' : 'Laser Flip');
+    else name = `${times(n)}${s * 180} ${flip}`;
+  } else if (s) {
+    name = s === 1 ? 'Shove-it' : `${s * 180} Shove-it`;
+  }
+  if (t) name = name ? `${name} + ${times(t)}Impossible` : `${times(t)}Impossible`;
+  return name;
 }
 
+function trickPoints({ n, s, t }) {
+  const axes = [n, s, t].filter(Boolean).length;
+  return Math.round((10 + 50 * n + 30 * s + 60 * t) * (1 + 0.5 * Math.max(axes - 1, 0)));
+}
+
+function trickDesc({ n, dir, s, t }) {
+  const parts = [];
+  if (n) parts.push((n === 1 ? '1 flip' : `${n} flips`) + (dir > 0 ? ' kick' : ' heel'));
+  if (s) parts.push(`${s * 180}° à plat`);
+  if (t) parts.push(t === 1 ? '1 impossible' : `${t} impossibles`);
+  return parts.join(' · ') || 'Saut sans rotation';
+}
+
+function classify({ x, y, z }) {
+  const fy = y / 360, fz = z / 180, fx = x / 360;
+  if ([fy, fz, fx].some(f => Math.abs(f - Math.round(f)) > SLOPPY)) return null;
+  const p = { n: Math.abs(Math.round(fy)), dir: Math.sign(y) || 1, s: Math.abs(Math.round(fz)), t: Math.abs(Math.round(fx)) };
+  return { ...p, name: trickName(p), pts: trickPoints(p), d: trickDesc(p) };
+}
+
+// Tricks classiques affichés dans le trickbook même avant d'être posés
+const CLASSICS = [
+  { n:0, s:0, t:0 }, { n:0, s:1, t:0 }, { n:1, dir:1, s:0, t:0 }, { n:1, dir:-1, s:0, t:0 },
+  { n:0, s:2, t:0 }, { n:0, s:0, t:1 }, { n:1, dir:1, s:1, t:0 }, { n:1, dir:-1, s:1, t:0 },
+  { n:2, dir:1, s:0, t:0 }, { n:1, dir:1, s:2, t:0 }, { n:1, dir:-1, s:2, t:0 }
+].map(p => ({ ...p, name: trickName(p), pts: trickPoints(p), d: trickDesc(p) }));
+
 // ---------- État de session ----------
-let store = { best: 0, counts: {} };
-try { store = { ...store, ...JSON.parse(localStorage.getItem('phoneflip') || '{}') }; } catch {}
-const save = () => { try { localStorage.setItem('phoneflip', JSON.stringify(store)); } catch {} };
+let store = { best: 0, tricks: {} };
+try {
+  const old = JSON.parse(localStorage.getItem('phoneflip') || '{}');
+  store = { ...store, ...JSON.parse(localStorage.getItem('phoneflip2') || '{}') };
+  store.best = Math.max(store.best, old.best || 0);
+} catch {}
+const save = () => { try { localStorage.setItem('phoneflip2', JSON.stringify(store)); } catch {} };
 
 let score = 0, streak = 0, history = [];
 const mult = () => 1 + Math.min(streak, 4) * 0.25;
 
-function renderBook(flashId) {
-  $('book').innerHTML = TRICKS.map(t => {
-    const c = store.counts[t.id] || 0;
-    return `<div class="tile card ${c ? 'done' : ''} ${t.id === flashId ? 'flash' : ''}">
+function renderBook(flashName) {
+  const all = new Map(CLASSICS.map(t => [t.name, t]));
+  for (const [name, t] of Object.entries(store.tricks)) if (!all.has(name)) all.set(name, t);
+  const list = [...all.values()].sort((a, b) => a.pts - b.pts);
+  $('book').innerHTML = list.map(t => {
+    const c = store.tricks[t.name]?.count || 0;
+    return `<div class="tile card ${c ? 'done' : ''} ${t.name === flashName ? 'flash' : ''}">
       <div class="p">${t.pts} pts</div><div class="n">${t.name}</div><div class="d">${t.d}</div>
       <div class="c">${c ? '×' + c : '—'}</div></div>`;
   }).join('');
-  $('bookCount').textContent = `${TRICKS.filter(t => store.counts[t.id]).length} / ${TRICKS.length}`;
+  const k = Object.keys(store.tricks).length;
+  $('bookCount').textContent = `${k} découvert${k > 1 ? 's' : ''}`;
 }
 
 function renderStats() {
@@ -227,10 +263,11 @@ function show(rot, flight, dur, peak) {
     streak++;
     pts = Math.round(t.pts * mult());
     score += pts;
-    store.counts[t.id] = (store.counts[t.id] || 0) + 1;
+    const { n, dir, s, t: tu, pts: base, d } = t;
+    store.tricks[t.name] = { n, dir, s, t: tu, pts: base, d, count: (store.tricks[t.name]?.count || 0) + 1 };
     store.best = Math.max(store.best, score);
     save();
-    beep(t.pts >= 80 ? [523, 659, 784, 1047] : t.pts >= 50 ? [523, 659, 784] : [523, 784]);
+    beep(t.pts >= 150 ? [523, 659, 784, 1047] : t.pts >= 60 ? [523, 659, 784] : [523, 784]);
   } else {
     streak = 0;
     beep([220, 165]);
@@ -238,10 +275,11 @@ function show(rot, flight, dur, peak) {
 
   hero.classList.toggle('miss', !t);
   hero.classList.toggle('lit', !!t);
-  $('heroLabel').textContent = t ? (streak > 1 ? `Série de ${streak}` : 'Posé') : 'Trick inconnu';
+  $('heroLabel').textContent = t ? (streak > 1 ? `Série de ${streak}` : 'Posé') : 'Pas propre';
   $('trick').textContent = t ? t.name : '???';
   $('pts').textContent = t ? `+${pts}` : 'Série perdue';
   $('chips').innerHTML = [
+    ...(t && t.name !== 'Ollie' ? [t.d] : []),
     `${flight.air.toFixed(2)} s en l'air`,
     `${Math.round(Math.hypot(rot.x, rot.y, rot.z))}° de rotation`,
     `pic ${Math.round(peak)}°/s`
@@ -253,7 +291,7 @@ function show(rot, flight, dur, peak) {
   replay($('fx'), 'go');
 
   history.unshift({ name: t ? t.name : 'Inconnu', pts, air: flight.air, mult: t ? +mult().toFixed(2) : 1 });
-  renderStats(); renderHistory(); renderBook(t?.id);
+  renderStats(); renderHistory(); renderBook(t?.name);
 
   $('debug').textContent =
     `x ${rot.x.toFixed(0)}°  y ${rot.y.toFixed(0)}°  z ${rot.z.toFixed(0)}° · air ${flight.air.toFixed(2)} s · ` +
