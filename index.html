@@ -17,6 +17,9 @@
 <button id="start">Activer les capteurs</button>
 <p id="debug"></p>
 <p id="live"></p>
+<canvas id="plot" style="width:100vw;height:220px"></canvas>
+<button id="pause">Pause</button>
+<p style="font-size:13px">Blanc : g (ligne pointillée = 1 g) · Orange : rotation °/s (haut = 1500) · Vert : vol détecté</p>
 <script>
 const $ = id => document.getElementById(id);
 const G = 9.81;
@@ -67,6 +70,10 @@ function onMotion(e) {
   const g = Math.hypot(a.x, a.y, a.z) / G;
   const spin = Math.hypot(r.alpha, r.beta, r.gamma);
   $('live').textContent = `${g.toFixed(2)} g · ${spin.toFixed(0)}°/s`;
+  if (!paused) {
+    trace.push({ t: e.timeStamp, g, spin, f: flying });
+    while (trace.length && e.timeStamp - trace[0].t > WINDOW) trace.shift();
+  }
 
   if (!flying) {
     // Lâcher : chute libre nette, ou chute partielle avec forte rotation (centrifuge)
@@ -85,6 +92,34 @@ function onMotion(e) {
   still = (spin < STILL_SPIN && g > 0.8) ? still + 1 : 0;
   if (g > IMPACT || still >= 3 || air > MAX_AIR) land();
 }
+
+// Trace des 4 dernières secondes
+const WINDOW = 4000, cv = $('plot'), ctx = cv.getContext('2d');
+let trace = [], paused = false;
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Reprendre' : 'Pause'; };
+
+function draw() {
+  const dpr = devicePixelRatio, W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
+  if (cv.width !== W) { cv.width = W; cv.height = H; }
+  ctx.clearRect(0, 0, W, H);
+  if (trace.length > 1) {
+    const t1 = trace.at(-1).t, X = t => W - (t1 - t) / WINDOW * W;
+    ctx.fillStyle = 'rgba(60,200,90,.25)';
+    for (const s of trace) if (s.f) ctx.fillRect(X(s.t), 0, 3 * dpr, H);
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = '#555'; ctx.lineWidth = dpr;
+    ctx.beginPath(); ctx.moveTo(0, H - H / 4); ctx.lineTo(W, H - H / 4); ctx.stroke();
+    ctx.setLineDash([]); ctx.lineWidth = 2 * dpr;
+    const line = (color, y) => {
+      ctx.strokeStyle = color; ctx.beginPath();
+      trace.forEach((s, i) => ctx[i ? 'lineTo' : 'moveTo'](X(s.t), H - Math.min(y(s), 1) * H));
+      ctx.stroke();
+    };
+    line('#fff', s => s.g / 4);
+    line('#f90', s => s.spin / 1500);
+  }
+  requestAnimationFrame(draw);
+}
+draw();
 
 $('start').onclick = async () => {
   try {
