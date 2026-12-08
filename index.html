@@ -33,7 +33,7 @@ const MIN_AIR = 0.12, MAX_AIR = 2;
 
 const SPIN_ON = 150;    // au-dessus : une rotation est en cours (main + vol)
 
-// Spec : alpha = autour de z, beta = autour de x, gamma = autour de y
+// Safari iOS ne suit pas la spec : alpha = autour de x, beta = autour de y, gamma = autour de z
 let flying = false, air = 0, still = 0, minG = 9, last = 0;
 let ep = null, calm = 0; // épisode de rotation : du coup de poignet au rattrapage
 
@@ -93,9 +93,9 @@ function onMotion(e) {
     ep = null;
   }
   if (ep) {
-    ep.rot.x += r.beta * dt;
-    ep.rot.y += r.gamma * dt;
-    ep.rot.z += r.alpha * dt;
+    ep.rot.x += r.alpha * dt;
+    ep.rot.y += r.beta * dt;
+    ep.rot.z += r.gamma * dt;
     ep.dur += dt;
     ep.peak = Math.max(ep.peak, spin);
     if (ep.dur > 3) ep = null; // tel qu'on agite sans le lancer
