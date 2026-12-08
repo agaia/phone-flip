@@ -2,73 +2,283 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
 <title>Phone Flip</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-  body { margin:0; min-height:100svh; display:grid; place-content:center; gap:24px; text-align:center;
-         background:#111; color:#fff; font-family:system-ui; user-select:none; -webkit-user-select:none }
-  h1 { font-size:44px; margin:0 }
-  button { font-size:20px; padding:14px 28px; border:0; border-radius:99px }
-  p { color:#888; font-variant-numeric:tabular-nums; margin:0; padding:0 16px; line-height:1.6 }
+  :root { --bg:#0b0b0c; --card:#161619; --line:#25252b; --text:#f4f4f5; --mute:#85858f; --acc:#c6ff3d; --hot:#ff5c39 }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif;
+         -webkit-user-select:none; user-select:none;
+         padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 24px) }
+  .display { font-family:Anton,Impact,sans-serif; text-transform:uppercase; letter-spacing:.01em; line-height:.95 }
+  .label { font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--mute) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:22px }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<p style="position:fixed;top:max(12px,env(safe-area-inset-top));right:16px;font-size:14px;color:#4c8">v6</p>
-<h1 id="trick">Prêt ?</h1>
-<button id="start">Activer les capteurs</button>
-<p id="debug"></p>
-<p id="live"></p>
-<canvas id="plot" style="width:100vw;height:220px"></canvas>
-<button id="pause">Pause</button>
-<p style="font-size:13px">Blanc : g (ligne pointillée = 1 g) · Orange : rotation °/s (haut = 1500) · Vert : vol détecté</p>
+
+<style>
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 2px 18px }
+  .logo { font-size:22px }
+  .logo span { color:var(--acc) }
+  .ver { font-size:12px; font-weight:600; color:var(--acc); border:1px solid #c6ff3d55; padding:4px 9px; border-radius:99px }
+</style>
+<header>
+  <div class="logo display">Phone<span>Flip</span></div>
+  <div class="ver">v7</div>
+</header>
+
+<style>
+  .hero { position:relative; overflow:hidden; padding:22px 20px 20px; text-align:center; min-height:250px;
+          display:flex; flex-direction:column; justify-content:center; gap:10px }
+  .hero::before { content:""; position:absolute; inset:-40% -20% auto; height:120%; pointer-events:none;
+                  background:radial-gradient(closest-side, #c6ff3d22, transparent); opacity:0; transition:opacity .6s }
+  .hero.lit::before { opacity:1 }
+  #trick { font-size:min(17vw,84px); overflow-wrap:anywhere }
+  #pts { font-size:30px; color:var(--acc); min-height:30px }
+  .hero.miss #pts { color:var(--hot) }
+  .pop { animation:pop .45s cubic-bezier(.2,1.6,.4,1) }
+  @keyframes pop { from { transform:scale(.6) rotate(-6deg); opacity:0 } }
+  .chips { display:flex; justify-content:center; gap:8px; flex-wrap:wrap }
+  .chip { font-size:12px; font-weight:600; padding:6px 11px; border-radius:99px; background:#ffffff0d; color:#c9c9d0;
+          font-variant-numeric:tabular-nums }
+</style>
+<section class="hero card" id="hero">
+  <div class="label" id="heroLabel">Prêt</div>
+  <div class="display" id="trick">Lance ton tel</div>
+  <div class="display" id="pts"></div>
+  <div class="chips" id="chips"></div>
+</section>
+
+<style>
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:10px }
+  .stat { padding:14px 14px 12px }
+  .stat b { display:block; font-family:Anton,Impact,sans-serif; font-size:30px; font-weight:400; margin-top:4px;
+            font-variant-numeric:tabular-nums }
+  .stat.streak b { color:var(--acc) }
+</style>
+<section class="stats">
+  <div class="stat card"><div class="label">Score</div><b id="score">0</b></div>
+  <div class="stat card streak"><div class="label">Série</div><b id="streak">×1</b></div>
+  <div class="stat card"><div class="label">Record</div><b id="best">0</b></div>
+</section>
+
+<style>
+  h2 { margin:28px 4px 12px; display:flex; justify-content:space-between; align-items:baseline }
+  h2 .display { font-size:22px }
+  .book { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+  .tile { padding:14px; position:relative; transition:border-color .3s, background .3s }
+  .tile .n { font-weight:800; font-size:15px }
+  .tile .d { font-size:12px; color:var(--mute); margin-top:3px; line-height:1.35 }
+  .tile .p { position:absolute; top:13px; right:13px; font-size:12px; font-weight:600; color:var(--mute) }
+  .tile .c { font-family:Anton,Impact,sans-serif; font-size:24px; margin-top:10px; color:#3a3a42 }
+  .tile.done { border-color:#c6ff3d66; background:linear-gradient(160deg,#c6ff3d14,var(--card) 60%) }
+  .tile.done .c { color:var(--acc) }
+  .tile.flash { animation:flash .8s }
+  @keyframes flash { 0% { background:#c6ff3d55 } }
+</style>
+<h2><span class="display">Trickbook</span><span class="label" id="bookCount">0 / 9</span></h2>
+<section class="book" id="book"></section>
+
+<style>
+  .hist { padding:4px 16px }
+  .row { display:flex; justify-content:space-between; align-items:center; padding:13px 0; border-top:1px solid var(--line);
+         font-variant-numeric:tabular-nums }
+  .row:first-child { border-top:0 }
+  .row .t { font-weight:600 }
+  .row .m { font-size:12px; color:var(--mute) }
+  .row .s { font-weight:800; color:var(--acc) }
+  .row.miss .s { color:var(--hot) }
+  .empty { color:var(--mute); font-size:14px; padding:16px 0; text-align:center }
+</style>
+<h2><span class="display">Session</span></h2>
+<section class="hist card" id="hist"><div class="empty">Aucun trick pour l'instant</div></section>
+
+<style>
+  .actions { display:flex; gap:10px; margin-top:22px }
+  .btn { flex:1; padding:14px; border-radius:16px; border:1px solid var(--line); font-weight:600; font-size:14px; color:#c9c9d0 }
+  .btn.on { border-color:var(--acc); color:var(--acc) }
+  #dbg { display:none; margin-top:12px; padding:14px }
+  #dbg.show { display:block }
+  #dbg p { margin:0 0 8px; font-size:12px; color:#a0a0a8; font-variant-numeric:tabular-nums; line-height:1.5 }
+  #plot { width:100%; height:180px; display:block }
+  #pause { margin-top:10px; width:100% }
+</style>
+<div class="actions">
+  <button class="btn" id="reset">Nouvelle session</button>
+  <button class="btn" id="dbgBtn">Debug</button>
+</div>
+<section class="card" id="dbg">
+  <p id="debug">Aucun lancer</p>
+  <p id="live"></p>
+  <canvas id="plot"></canvas>
+  <p style="margin-top:8px">Blanc : g (pointillé = 1 g) · Orange : °/s (haut = 1500) · Vert : vol</p>
+  <button class="btn" id="pause">Pause</button>
+</section>
+
+<style>
+  #intro { position:fixed; inset:0; z-index:10; background:var(--bg); display:flex; flex-direction:column;
+           justify-content:center; gap:22px; padding:calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 24px);
+           transition:opacity .35s, visibility .35s }
+  #intro.gone { opacity:0; visibility:hidden }
+  #intro h1 { font-size:min(26vw,120px); margin:0 }
+  #intro h1 span { color:var(--acc); display:block }
+  #intro p { margin:0; color:var(--mute); font-size:16px; line-height:1.5 }
+  #go { background:var(--acc); color:#0b0b0c; font-weight:800; font-size:18px; padding:19px; border-radius:18px }
+  #go:active { transform:scale(.97) }
+  #err { color:var(--hot); font-weight:600; min-height:20px }
+  #fx { position:fixed; inset:0; pointer-events:none; z-index:5; opacity:0 }
+  #fx.go { animation:fx .5s }
+  @keyframes fx { 0% { opacity:1 } }
+</style>
+<div id="fx"></div>
+<div id="intro">
+  <h1 class="display">Phone<span>Flip</span></h1>
+  <p>Lance ton téléphone comme une planche, rattrape-le, et l'app devine le trick.<br>Premiers essais au-dessus d'un lit.</p>
+  <button id="go">Commencer</button>
+  <div id="err"></div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const G = 9.81;
 
-// Réglages (en g et en °/s)
-const RELEASE = 0.5;    // sous ce seuil : le tel a quitté la main
-const SPIN_RELEASE = 0.9, SPIN_MIN = 300; // lâcher en rotation rapide
-const IMPACT = 2.5;     // au-dessus : rattrapé (choc)
-const STILL_SPIN = 120; // rotation quasi arrêtée = dans la main
-const MIN_AIR = 0.12, MAX_AIR = 2;
+// ---------- Tricks ----------
+// Clé : tours sur l'axe long (y), demi-tours à plat (z), tours bout par bout (x)
+const TRICKS = [
+  { id:'ollie',    key:'0,0,0', name:'Ollie',        pts:10,  d:'Saut sans rotation' },
+  { id:'shove',    key:'0,1,0', name:'Shove-it',     pts:30,  d:'Demi-tour à plat' },
+  { id:'kick',     key:'1,0,0', name:'Kickflip',     pts:50,  d:'1 tour, axe long', sign:1 },
+  { id:'heel',     key:'1,0,0', name:'Heelflip',     pts:50,  d:'1 tour, axe long, sens inverse', sign:-1 },
+  { id:'shove360', key:'0,2,0', name:'360 Shove-it', pts:60,  d:'Tour complet à plat' },
+  { id:'imposs',   key:'0,0,1', name:'Impossible',   pts:60,  d:'1 tour bout par bout' },
+  { id:'varial',   key:'1,1,0', name:'Varial Flip',  pts:80,  d:'Flip + demi-tour à plat' },
+  { id:'double',   key:'2,0,0', name:'Double Flip',  pts:100, d:'2 tours, axe long' },
+  { id:'tre',      key:'1,2,0', name:'360 Flip',     pts:150, d:'Flip + tour complet à plat' }
+];
 
-const SPIN_ON = 150;    // au-dessus : une rotation est en cours (main + vol)
-
-// Safari iOS ne suit pas la spec : alpha = autour de x, beta = autour de y, gamma = autour de z
-let flying = false, air = 0, still = 0, minG = 9, last = 0;
-let ep = null, calm = 0; // épisode de rotation : du coup de poignet au rattrapage
-
-const newEpisode = () => ({ rot: { x: 0, y: 0, z: 0 }, dur: 0, peak: 0, flight: null });
-
-function name({ x, y, z }) {
-  const flips = Math.round(y / 360);
-  const key = [Math.abs(flips), Math.abs(Math.round(z / 180)), Math.abs(Math.round(x / 360))].join();
-  return {
-    '0,0,0': 'Ollie',
-    '1,0,0': flips > 0 ? 'Kickflip' : 'Heelflip',
-    '2,0,0': 'Double flip',
-    '0,1,0': 'Shove-it',
-    '0,2,0': '360 shove-it',
-    '1,1,0': 'Varial flip',
-    '1,2,0': '360 flip',
-    '0,0,1': 'Impossible'
-  }[key] ?? 'Trick inconnu';
+function classify({ x, y, z }) {
+  const key = [Math.abs(Math.round(y / 360)), Math.abs(Math.round(z / 180)), Math.abs(Math.round(x / 360))].join();
+  const found = TRICKS.filter(t => t.key === key);
+  if (found.length < 2) return found[0] ?? null;
+  return found.find(t => Math.sign(y) === t.sign);
 }
 
+// ---------- État de session ----------
+let store = { best: 0, counts: {} };
+try { store = { ...store, ...JSON.parse(localStorage.getItem('phoneflip') || '{}') }; } catch {}
+const save = () => { try { localStorage.setItem('phoneflip', JSON.stringify(store)); } catch {} };
+
+let score = 0, streak = 0, history = [];
+const mult = () => 1 + Math.min(streak, 4) * 0.25;
+
+function renderBook(flashId) {
+  $('book').innerHTML = TRICKS.map(t => {
+    const c = store.counts[t.id] || 0;
+    return `<div class="tile card ${c ? 'done' : ''} ${t.id === flashId ? 'flash' : ''}">
+      <div class="p">${t.pts} pts</div><div class="n">${t.name}</div><div class="d">${t.d}</div>
+      <div class="c">${c ? '×' + c : '—'}</div></div>`;
+  }).join('');
+  $('bookCount').textContent = `${TRICKS.filter(t => store.counts[t.id]).length} / ${TRICKS.length}`;
+}
+
+function renderStats() {
+  $('score').textContent = score;
+  $('streak').textContent = '×' + mult().toFixed(mult() % 1 ? 2 : 0).replace(/0$/, '');
+  $('best').textContent = store.best;
+}
+
+function renderHistory() {
+  $('hist').innerHTML = history.length ? history.slice(0, 10).map(h =>
+    `<div class="row ${h.pts ? '' : 'miss'}"><div><div class="t">${h.name}</div>
+     <div class="m">${h.air.toFixed(2)} s en l'air${h.mult > 1 ? ' · ×' + h.mult : ''}</div></div>
+     <div class="s">${h.pts ? '+' + h.pts : '0'}</div></div>`).join('')
+    : `<div class="empty">Aucun trick pour l'instant</div>`;
+}
+
+function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+// ---------- Son ----------
+let audio;
+function beep(notes) {
+  if (!audio) return;
+  const t0 = audio.currentTime;
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = t0 + i * 0.09;
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.2);
+  });
+}
+
+// ---------- Résultat d'un lancer ----------
 function show(rot, flight, dur, peak) {
-  $('trick').textContent = name(rot);
+  const t = classify(rot), hero = $('hero');
+  let pts = 0;
+  if (t) {
+    streak++;
+    pts = Math.round(t.pts * mult());
+    score += pts;
+    store.counts[t.id] = (store.counts[t.id] || 0) + 1;
+    store.best = Math.max(store.best, score);
+    save();
+    beep(t.pts >= 80 ? [523, 659, 784, 1047] : t.pts >= 50 ? [523, 659, 784] : [523, 784]);
+  } else {
+    streak = 0;
+    beep([220, 165]);
+  }
+
+  hero.classList.toggle('miss', !t);
+  hero.classList.toggle('lit', !!t);
+  $('heroLabel').textContent = t ? (streak > 1 ? `Série de ${streak}` : 'Posé') : 'Trick inconnu';
+  $('trick').textContent = t ? t.name : '???';
+  $('pts').textContent = t ? `+${pts}` : 'Série perdue';
+  $('chips').innerHTML = [
+    `${flight.air.toFixed(2)} s en l'air`,
+    `${Math.round(Math.hypot(rot.x, rot.y, rot.z))}° de rotation`,
+    `pic ${Math.round(peak)}°/s`
+  ].map(c => `<span class="chip">${c}</span>`).join('');
+  replay($('trick'), 'pop');
+  replay($('pts'), 'pop');
+  $('fx').style.background = t ? 'radial-gradient(circle at 50% 30%, #c6ff3d33, transparent 70%)'
+                               : 'radial-gradient(circle at 50% 30%, #ff5c3933, transparent 70%)';
+  replay($('fx'), 'go');
+
+  history.unshift({ name: t ? t.name : 'Inconnu', pts, air: flight.air, mult: t ? +mult().toFixed(2) : 1 });
+  renderStats(); renderHistory(); renderBook(t?.id);
+
   $('debug').textContent =
-    `x ${rot.x.toFixed(0)}°  y ${rot.y.toFixed(0)}°  z ${rot.z.toFixed(0)}° · ` +
-    `air ${flight.air.toFixed(2)} s · min ${flight.minG.toFixed(2)} g · ` +
-    `rotation ${dur.toFixed(2)} s · pic ${peak.toFixed(0)}°/s`;
+    `x ${rot.x.toFixed(0)}°  y ${rot.y.toFixed(0)}°  z ${rot.z.toFixed(0)}° · air ${flight.air.toFixed(2)} s · ` +
+    `min ${flight.minG.toFixed(2)} g · rotation ${dur.toFixed(2)} s · pic ${peak.toFixed(0)}°/s`;
 }
+
+// ---------- Détection (inchangée depuis v6) ----------
+const RELEASE = 0.5;
+const SPIN_RELEASE = 0.9, SPIN_MIN = 300;
+const IMPACT = 2.5;
+const STILL_SPIN = 120;
+const MIN_AIR = 0.12, MAX_AIR = 2;
+const SPIN_ON = 150;
+
+// Safari iOS : alpha = autour de x, beta = autour de y, gamma = autour de z
+let flying = false, air = 0, still = 0, minG = 9, last = 0;
+let ep = null, calm = 0;
+const newEpisode = () => ({ rot: { x: 0, y: 0, z: 0 }, dur: 0, peak: 0, flight: null });
 
 function land() {
   flying = false;
   if (air < MIN_AIR || air > MAX_AIR) return;
   const flight = { air, minG };
-  if (ep) ep.flight = flight;            // le trick sera compté à la fin de la rotation
-  else show({ x: 0, y: 0, z: 0 }, flight, 0, 0); // vol sans rotation : Ollie
+  if (ep) ep.flight = flight;
+  else show({ x: 0, y: 0, z: 0 }, flight, 0, 0);
 }
 
 function onMotion(e) {
@@ -79,13 +289,12 @@ function onMotion(e) {
 
   const g = Math.hypot(a.x, a.y, a.z) / G;
   const spin = Math.hypot(r.alpha, r.beta, r.gamma);
-  $('live').textContent = `${g.toFixed(2)} g · ${spin.toFixed(0)}°/s`;
+  if (debugOn) $('live').textContent = `En direct : ${g.toFixed(2)} g · ${spin.toFixed(0)}°/s`;
   if (!paused) {
     trace.push({ t: e.timeStamp, g, spin, f: flying });
     while (trace.length && e.timeStamp - trace[0].t > WINDOW) trace.shift();
   }
 
-  // 1. Épisode de rotation : on compte TOUTE la rotation, y compris pendant le coup de poignet
   if (spin > SPIN_ON) {
     ep ??= newEpisode();
     calm = 0;
@@ -99,10 +308,9 @@ function onMotion(e) {
     ep.rot.z += r.gamma * dt;
     ep.dur += dt;
     ep.peak = Math.max(ep.peak, spin);
-    if (ep.dur > 3) ep = null; // tel qu'on agite sans le lancer
+    if (ep.dur > 3) ep = null;
   }
 
-  // 2. Vol : sert seulement à confirmer que le tel a quitté la main
   if (!flying) {
     if (g < RELEASE || (g < SPIN_RELEASE && spin > SPIN_MIN)) {
       flying = true; air = 0; still = 0; minG = 9;
@@ -114,45 +322,70 @@ function onMotion(e) {
   if (g > IMPACT || still >= 3 || air > MAX_AIR) land();
 }
 
-// Trace des 4 dernières secondes
+// ---------- Debug ----------
 const WINDOW = 4000, cv = $('plot'), ctx = cv.getContext('2d');
-let trace = [], paused = false;
+let trace = [], paused = false, debugOn = false;
+
+$('dbgBtn').onclick = () => {
+  debugOn = !debugOn;
+  $('dbg').classList.toggle('show', debugOn);
+  $('dbgBtn').classList.toggle('on', debugOn);
+  if (debugOn) $('dbg').scrollIntoView({ behavior: 'smooth' });
+};
 $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Reprendre' : 'Pause'; };
 
 function draw() {
+  requestAnimationFrame(draw);
+  if (!debugOn) return;
   const dpr = devicePixelRatio, W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
   if (cv.width !== W) { cv.width = W; cv.height = H; }
   ctx.clearRect(0, 0, W, H);
-  if (trace.length > 1) {
-    const t1 = trace.at(-1).t, X = t => W - (t1 - t) / WINDOW * W;
-    ctx.fillStyle = 'rgba(60,200,90,.25)';
-    for (const s of trace) if (s.f) ctx.fillRect(X(s.t), 0, 3 * dpr, H);
-    ctx.setLineDash([6, 6]); ctx.strokeStyle = '#555'; ctx.lineWidth = dpr;
-    ctx.beginPath(); ctx.moveTo(0, H - H / 4); ctx.lineTo(W, H - H / 4); ctx.stroke();
-    ctx.setLineDash([]); ctx.lineWidth = 2 * dpr;
-    const line = (color, y) => {
-      ctx.strokeStyle = color; ctx.beginPath();
-      trace.forEach((s, i) => ctx[i ? 'lineTo' : 'moveTo'](X(s.t), H - Math.min(y(s), 1) * H));
-      ctx.stroke();
-    };
-    line('#fff', s => s.g / 4);
-    line('#f90', s => s.spin / 1500);
-  }
-  requestAnimationFrame(draw);
+  if (trace.length < 2) return;
+  const t1 = trace.at(-1).t, X = t => W - (t1 - t) / WINDOW * W;
+  ctx.fillStyle = 'rgba(198,255,61,.18)';
+  for (const s of trace) if (s.f) ctx.fillRect(X(s.t), 0, 3 * dpr, H);
+  ctx.setLineDash([6, 6]); ctx.strokeStyle = '#444'; ctx.lineWidth = dpr;
+  ctx.beginPath(); ctx.moveTo(0, H - H / 4); ctx.lineTo(W, H - H / 4); ctx.stroke();
+  ctx.setLineDash([]); ctx.lineWidth = 2 * dpr;
+  const line = (color, y) => {
+    ctx.strokeStyle = color; ctx.beginPath();
+    trace.forEach((s, i) => ctx[i ? 'lineTo' : 'moveTo'](X(s.t), H - Math.min(y(s), 1) * H));
+    ctx.stroke();
+  };
+  line('#fff', s => s.g / 4);
+  line('#f90', s => s.spin / 1500);
 }
 draw();
 
-$('start').onclick = async () => {
+// ---------- Démarrage ----------
+$('reset').onclick = () => {
+  score = 0; streak = 0; history = [];
+  renderStats(); renderHistory();
+  $('hero').classList.remove('lit', 'miss');
+  $('heroLabel').textContent = 'Nouvelle session';
+  $('trick').textContent = 'Lance ton tel';
+  $('pts').textContent = ''; $('chips').innerHTML = '';
+};
+
+let wake;
+async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wake) keepAwake(); });
+
+$('go').onclick = async () => {
   try {
-    if (typeof DeviceMotionEvent.requestPermission === 'function' &&
+    if (typeof DeviceMotionEvent?.requestPermission === 'function' &&
         await DeviceMotionEvent.requestPermission() !== 'granted') throw new Error();
+    if (typeof DeviceMotionEvent === 'undefined') throw new Error();
     addEventListener('devicemotion', onMotion);
-    $('start').hidden = true;
-    $('trick').textContent = 'Lance !';
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    keepAwake();
+    $('intro').classList.add('gone');
   } catch {
-    $('trick').textContent = 'Capteurs refusés';
+    $('err').textContent = 'Capteurs refusés. Ferme Safari complètement, rouvre la page et touche « Autoriser ».';
   }
 };
+
+renderBook(); renderStats(); renderHistory();
 </script>
 </body>
 </html>
